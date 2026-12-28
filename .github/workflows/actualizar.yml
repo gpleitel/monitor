@@ -1,0 +1,48 @@
+name: Actualizar datos
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+  schedule:            # hora UTC: 9:23, 15:23 y 21:23 de Argentina, y un repaso a las 22:41
+    - cron: '23 12,18 * * 1-5'
+    - cron: '23 0 * * 2-6'
+    - cron: '41 1 * * 2-6'
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+concurrency:
+  group: datos
+jobs:
+  datos:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment:
+      name: github-pages
+      url: ${{ steps.publicar.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Recuperar los datos de la corrida anterior
+        run: |
+          if git fetch --depth 1 origin datos; then
+            for f in datos.json hist.json; do git show FETCH_HEAD:$f > /tmp/$f && mv /tmp/$f $f; done
+          fi
+      - name: Buscar datos nuevos
+        run: |
+          sudo apt-get install -y -q poppler-utils >/dev/null || true
+          python3 -m pip install -q --break-system-packages openpyxl tzdata
+          python3 -W ignore actualizar.py .
+      - name: Guardar los datos
+        run: |
+          d=$(mktemp -d); cp datos.json hist.json "$d"; cd "$d"
+          git init -q -b datos; git config user.name monitor; git config user.email monitor@users.noreply.github.com
+          git add .; git commit -q -m "Datos $(date -u +%FT%H:%MZ)"
+          git push -q -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" datos
+      - name: Armar la página
+        run: mkdir _sitio && cp index.html motor.js vivo.js icono.png nucleo.json series.json argm.json cartera.json _sitio/
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _sitio
+      - id: publicar
+        uses: actions/deploy-pages@v4
